@@ -341,7 +341,7 @@ class OCRJob:
         if outdocx:outputs.append(str(outdocx))
         report={"source":str(self.source),"pages":total,"dpi":self.dpi,"profile":self.profile,"engine":self.engine,
           "model":("PP-OCRv6-"+self.rapid_model if self.engine=="rapidocr" else "Tesseract"),
-          "errors":errors,"elapsed_seconds":round(time.time()-start,2),"outputs":outputs}
+          "source_mode":self.source_mode,"errors":errors,"elapsed_seconds":round(time.time()-start,2),"outputs":outputs}
         if self.exports.get("report",True):
             (self.output_dir/"raport_ocr.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
         self.log(f"Finalizat. Pagini cu erori: {len(errors)}.")
