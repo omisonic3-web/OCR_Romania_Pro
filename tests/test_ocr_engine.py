@@ -89,6 +89,35 @@ class OCRJobTests(unittest.TestCase):
             self.assertNotIn(r"\n===== PAGINA", content)
             self.assertIsNone(docx_path)
 
+    def test_native_pdf_text_is_extracted_without_ocr(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root) / "native.pdf"
+            pdf = __import__("fitz").open()
+            page = pdf.new_page()
+            page.insert_text((72, 72), "Școală în România — document selectabil")
+            pdf.save(source)
+            pdf.close()
+            job = OCRJob(source, Path(root) / "out", dpi=150, engine="rapidocr", source_mode="auto")
+            doc = __import__("fitz").open(source)
+            try:
+                text, words, size = job.extract_native_text(doc[0])
+            finally:
+                doc.close()
+            self.assertIn("Școală", text)
+            self.assertIn("România", text)
+            self.assertGreater(len(words), 3)
+            self.assertGreater(size[0], 0)
+
+    def test_extract_only_mode_is_part_of_checkpoint_identity(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root) / "sample.pdf"
+            source.touch()
+            job = OCRJob(source, Path(root) / "out", engine="rapidocr", source_mode="auto")
+            job.pages.mkdir(parents=True, exist_ok=True)
+            job.save_page(1, "Text selectabil", [], (100, 100), origin="native")
+            extract_job = OCRJob(source, Path(root) / "out", engine="rapidocr", source_mode="extract")
+            self.assertIsNone(extract_job.read_page(1))
+
     def test_rapidocr_result_is_converted_to_searchable_regions(self):
         with tempfile.TemporaryDirectory() as root:
             job = self.make_job(root)
