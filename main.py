@@ -5,7 +5,7 @@ import traceback
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QThread, Signal
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QSpinBox, QCheckBox, QLineEdit,
@@ -56,6 +56,9 @@ class OCRRomaniaProWindow(QMainWindow):
         self.settings = QSettings("OCRRomaniaPro", "OCRRomaniaPro")
         self.worker = None
         self.setWindowTitle("OCR România Pro - Procesare Locală PDF")
+        icon_path = Path(__file__).resolve().parent / "assets" / "ocr-romania-pro.ico"
+        if icon_path.is_file():
+            self.setWindowIcon(QIcon(str(icon_path)))
         self.resize(960, 720)
 
         central_widget = QWidget()
