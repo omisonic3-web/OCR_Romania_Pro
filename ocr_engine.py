@@ -48,13 +48,14 @@ class OCRJob:
     def setup(self):
         if self.engine=="rapidocr":
             try:
-                from rapidocr import RapidOCR
+                from rapidocr import EngineType, ModelType, OCRVersion, RapidOCR
                 import onnxruntime
             except ImportError as e:
                 raise RuntimeError("Motorul RapidOCR lipsește. Instalează dependențele cu: pip install rapidocr onnxruntime") from e
-            params={"Det.engine_type":"onnxruntime","Det.lang_type":"multi","Det.model_type":self.rapid_model,
-                    "Det.ocr_version":"PP-OCRv6","Rec.engine_type":"onnxruntime","Rec.lang_type":"ro",
-                    "Rec.model_type":self.rapid_model,"Rec.ocr_version":"PP-OCRv6"}
+            model_type=ModelType.TINY if self.rapid_model=="tiny" else ModelType.SMALL
+            params={"Det.engine_type":EngineType.ONNXRUNTIME,"Det.lang_type":"multi","Det.model_type":model_type,
+                    "Det.ocr_version":OCRVersion.PPOCRV6,"Rec.engine_type":EngineType.ONNXRUNTIME,"Rec.lang_type":"ro",
+                    "Rec.model_type":model_type,"Rec.ocr_version":OCRVersion.PPOCRV6}
             try:self.rapid_engine=RapidOCR(params=params)
             except Exception as e:raise RuntimeError(f"Nu pot inițializa RapidOCR/ONNX: {e}") from e
             self.log(f"RapidOCR ONNX Runtime {onnxruntime.__version__}; PP-OCRv6 {self.rapid_model}; română; CPU.")
