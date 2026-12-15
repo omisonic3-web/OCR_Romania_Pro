@@ -94,7 +94,7 @@ class OCRJobTests(unittest.TestCase):
             source = Path(root) / "native.pdf"
             pdf = __import__("fitz").open()
             page = pdf.new_page()
-            page.insert_text((72, 72), "Școală în România — document selectabil")
+            page.insert_text((72, 72), "Școală în România — document selectabil", fontfile="C:/Windows/Fonts/arial.ttf")
             pdf.save(source)
             pdf.close()
             job = OCRJob(source, Path(root) / "out", dpi=150, engine="rapidocr", source_mode="auto")
