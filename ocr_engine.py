@@ -49,6 +49,47 @@ def tesseract_status():
         return False, f"Lipsește ron.traineddata din {tessdata}"
     return True, f"Tesseract disponibil: {cmd}"
 
+def rapidocr_model_files(profile="fast", roots=None):
+    """Locate the complete local ONNX model set; never rely on an online cache."""
+    model = "tiny" if profile == "fast" else "small"
+    names = (
+        f"PP-OCRv6_det_{model}.onnx",
+        f"PP-OCRv6_rec_{model}.onnx",
+        "ch_ppocr_mobile_v2.0_cls_mobile.onnx",
+    )
+    if roots is None:
+        roots = [
+            INTERNAL_DIR / "rapidocr_models",
+            APP_DIR / "rapidocr_models",
+            BASE / "rapidocr_models",
+            BASE / "vendor" / "rapidocr_models",
+        ]
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            roots.insert(0, Path(meipass) / "rapidocr_models")
+            roots.insert(0, Path(meipass) / "_internal" / "rapidocr_models")
+    checked = []
+    for root in roots:
+        root = Path(root)
+        if root in checked:
+            continue
+        checked.append(root)
+        paths = tuple(root / name for name in names)
+        if all(path.is_file() and path.stat().st_size > 0 for path in paths):
+            return root, paths
+    missing = []
+    for name in names:
+        if not any((Path(root) / name).is_file() and (Path(root) / name).stat().st_size > 0 for root in checked):
+            missing.append(name)
+    searched = "; ".join(str(root) for root in checked)
+    raise RuntimeError(
+        "Setul local de modele RapidOCR/ONNX este incomplet. "
+        f"Lipsesc: {', '.join(missing)}. Directoare verificate: {searched}. "
+        "Aplicația a oprit inițializarea pentru a evita descărcarea modelelor de pe internet. "
+        "Reextrage pachetul complet OCR România Pro."
+    )
+
+
 def config():
     p=BASE/"config.json"
     try:return json.loads(p.read_text(encoding="utf-8"))
@@ -84,31 +125,16 @@ class OCRJob:
             # ONNX Runtime este motorul implicit RapidOCR; nu suprascriem engine_type.
             # Astfel evităm incompatibilitățile de validare Enum dintre versiunile RapidOCR.
             # Modelele PP-OCRv6 sunt incluse în distribuția Windows pentru funcționare offline.
-            model_root = INTERNAL_DIR / "rapidocr_models"
-            if not model_root.is_dir():
-                model_root = APP_DIR / "rapidocr_models"
-            if not model_root.is_dir():
-                model_root = BASE / "vendor" / "rapidocr_models"
-            det_name = f"PP-OCRv6_det_{self.rapid_model}.onnx"
-            rec_name = f"PP-OCRv6_rec_{self.rapid_model}.onnx"
-            det_path = model_root / det_name
-            rec_path = model_root / rec_name
-            cls_path = model_root / "ch_ppocr_mobile_v2.0_cls_mobile.onnx"
-            params={"Det.lang_type":"ro","Det.model_type":model_type,
-                    "Det.ocr_version":OCRVersion.PPOCRV6,"Rec.lang_type":"ro",
-                    "Rec.model_type":model_type,"Rec.ocr_version":OCRVersion.PPOCRV6}
-            required = (det_path, rec_path, cls_path)
-            if all(p.is_file() for p in required):
-                params.update({
-                    "Global.model_root_dir": str(model_root),
+            model_root, required = rapidocr_model_files(self.profile)
+            det_path, rec_path, cls_path = required
+            params={"Global.model_root_dir": str(model_root),
                     "Det.model_path": str(det_path),
                     "Rec.model_path": str(rec_path),
                     "Cls.model_path": str(cls_path),
-                })
-                self.log(f"Modele ONNX locale încărcate din: {model_root}")
-            else:
-                missing = ", ".join(p.name for p in required if not p.is_file())
-                self.log(f"[AVERTISMENT] Lipsesc modele ONNX locale ({missing}); RapidOCR poate necesita internet pentru descărcare.")
+                    "Det.lang_type":"ro","Det.model_type":model_type,
+                    "Det.ocr_version":OCRVersion.PPOCRV6,"Rec.lang_type":"ro",
+                    "Rec.model_type":model_type,"Rec.ocr_version":OCRVersion.PPOCRV6}
+            self.log(f"Modele ONNX locale încărcate din: {model_root}")
             try:self.rapid_engine=RapidOCR(params=params)
             except Exception as e:raise RuntimeError(f"Nu pot inițializa RapidOCR/ONNX: {e}") from e
             self.log(f"RapidOCR ONNX Runtime {onnxruntime.__version__}; PP-OCRv6 {self.rapid_model}; română; CPU.")
