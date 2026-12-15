@@ -26,7 +26,7 @@ class OCRWorker(QThread):
     failed = Signal(str)
     cancelled = Signal(str)
 
-    def __init__(self, source, output_dir, dpi, profile, engine, exports):
+    def __init__(self, source, output_dir, dpi, profile, engine, exports, source_mode):
         super().__init__()
         self.job = OCRJob(
             Path(source),
@@ -37,6 +37,7 @@ class OCRWorker(QThread):
             log_cb=self.log.emit,
             engine=engine,
             exports=exports,
+            source_mode=source_mode,
         )
 
     def run(self):
@@ -139,6 +140,14 @@ class OCRRomaniaProWindow(QMainWindow):
         engine_form.addRow("Motor OCR:", self.engine_combo)
         engine_form.addRow("Profil / Model:", self.profile_combo)
         engine_form.addRow("Rezoluție rasterizare:", self.dpi_spin)
+        self.source_mode_combo = QComboBox()
+        self.source_mode_combo.addItem("Automat (text existent + OCR)", "auto")
+        self.source_mode_combo.addItem("Doar extragere text", "extract")
+        self.source_mode_combo.addItem("Forțează OCR", "ocr")
+        self.source_mode_combo.setToolTip(
+            "Automat extrage textul selectabil și aplică OCR doar paginilor scanate."
+        )
+        engine_form.addRow("Procesare PDF:", self.source_mode_combo)
         settings_row.addWidget(engine_group, 2)
 
         export_group = QGroupBox("3. Formate de export")
@@ -256,12 +265,13 @@ class OCRRomaniaProWindow(QMainWindow):
         engine = self.engine_combo.currentData()
         profile = self.profile_combo.currentData()
         dpi = self.dpi_spin.value()
+        source_mode = self.source_mode_combo.currentData()
         self.log_console.append(
-            f"[START] Motor: {engine} | Profil: {profile} | {dpi} DPI"
+            f"[START] Motor: {engine} | Profil: {profile} | {dpi} DPI | Mod: {source_mode}"
         )
 
         self.worker = OCRWorker(
-            source_text, output_text, dpi, profile, engine, exports
+            source_text, output_text, dpi, profile, engine, exports, source_mode
         )
         self.worker.progress.connect(self.on_progress)
         self.worker.log.connect(self.log_console.append)
