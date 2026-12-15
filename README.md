@@ -19,7 +19,7 @@ Aplicație desktop Windows pentru OCR local în limba română, proiectată pent
 ## Instalare pentru dezvoltare
 1. Windows 10/11 x64 și Python 3.11.
 2. Creați un mediu virtual și instalați dependențele: pip install -r requirements.txt.
-3. Pentru Tesseract, instalați separat Tesseract OCR 5.x și modelul românesc ron.traineddata; configurați tesseract_cmd dacă nu este în PATH.
+3. Pentru build local cu ambele motoare, puneți distribuția Tesseract 5 în `vendor/Tesseract-OCR/`, inclusiv `tesseract.exe`, DLL-urile și `tessdata/ron.traineddata`. Dacă folderul lipsește, build-ul local rămâne RapidOCR-only.
 4. Copiați config.example.json în config.json.
 5. Rulați install.bat, apoi start.bat.
 
