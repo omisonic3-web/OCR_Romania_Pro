@@ -35,8 +35,9 @@ def config():
     except Exception:return {"tesseract_cmd":"","language":"ron","font_path":"C:/Windows/Fonts/arial.ttf"}
 
 class OCRJob:
-    def __init__(self,source,output_dir,dpi=300,profile="fast",progress_cb=None,log_cb=None,engine="tesseract"):
+    def __init__(self,source,output_dir,dpi=300,profile="fast",progress_cb=None,log_cb=None,engine="tesseract",exports=None):
         self.source=source; self.output_dir=output_dir; self.dpi=dpi; self.profile=profile; self.engine=engine
+        self.exports=exports or {"pdf":True,"docx":True,"txt":True,"report":True}
         self.progress_cb=progress_cb or (lambda *a:None); self.log_cb=log_cb or (lambda *a:None)
         self.stop=threading.Event(); self.work=output_dir/(source.stem+"_work"); self.pages=self.work/"pages"; self.cfg=config()
         self.lang=self.cfg.get("language","ron"); self.tessdir=self.cfg.get("tessdata_dir_"+profile,"").strip()
@@ -152,16 +153,25 @@ class OCRJob:
                     except Exception:continue
             out=self.output_dir/(self.source.stem+"_cautabil.pdf"); doc.save(out,garbage=4,deflate=True); return out
         finally:doc.close()
-    def export_text(self,total):
-        txt=self.output_dir/(self.source.stem+".txt"); docx=self.output_dir/(self.source.stem+".docx")
-        word=Document(); word.styles["Normal"].font.name="Arial"; word.styles["Normal"].font.size=Pt(10)
-        with txt.open("w",encoding="utf-8",newline="\n") as f:
+    def export_text(self,total,write_txt=True,write_docx=True):
+        txt=self.output_dir/(self.source.stem+".txt") if write_txt else None
+        docx=self.output_dir/(self.source.stem+".docx") if write_docx else None
+        word=None
+        if write_docx:
+            word=Document(); word.styles["Normal"].font.name="Arial"; word.styles["Normal"].font.size=Pt(10)
+        handle=txt.open("w",encoding="utf-8",newline="\\n") if write_txt else None
+        try:
             for i in range(total):
-                d=self.read_page(i+1); text=d["text"] if d else ""
-                f.write(f"\n\n===== PAGINA {i+1} =====\n{text}\n")
-                if i:word.add_page_break()
-                word.add_paragraph(text)
-        word.save(docx); return txt,docx
+                d=self.read_page(i+1); page_text=d["text"] if d else ""
+                if handle:
+                    handle.write(f"\\n\\n===== PAGINA {i+1} =====\\n{page_text}\\n")
+                if word is not None:
+                    if i:word.add_page_break()
+                    word.add_paragraph(page_text)
+            if word is not None:word.save(docx)
+        finally:
+            if handle:handle.close()
+        return txt,docx
     def run(self):
         if not self.source.is_file():raise FileNotFoundError(self.source)
         self.output_dir.mkdir(parents=True,exist_ok=True); self.pages.mkdir(parents=True,exist_ok=True); self.setup()
@@ -182,10 +192,16 @@ class OCRJob:
                 self.progress_cb(n,total,f"pagina {n}")
         finally:pdf.close()
         if self.stop.is_set():raise InterruptedError("Anulat; progresul intermediar a fost păstrat.")
-        outpdf=self.export_pdf(total); outtxt,outdocx=self.export_text(total)
+        outputs=[]
+        if self.exports.get("pdf",True):
+            outpdf=self.export_pdf(total); outputs.append(str(outpdf))
+        outtxt,outdocx=self.export_text(total,self.exports.get("txt",True),self.exports.get("docx",True))
+        if outtxt:outputs.append(str(outtxt))
+        if outdocx:outputs.append(str(outdocx))
         report={"source":str(self.source),"pages":total,"dpi":self.dpi,"profile":self.profile,"engine":self.engine,
           "model":("PP-OCRv6-"+self.rapid_model if self.engine=="rapidocr" else "Tesseract"),
-          "errors":errors,"elapsed_seconds":round(time.time()-start,2),"outputs":[str(outpdf),str(outdocx),str(outtxt)]}
-        (self.output_dir/"raport_ocr.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+          "errors":errors,"elapsed_seconds":round(time.time()-start,2),"outputs":outputs}
+        if self.exports.get("report",True):
+            (self.output_dir/"raport_ocr.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
         self.log(f"Finalizat. Pagini cu erori: {len(errors)}.")
         return self.output_dir
