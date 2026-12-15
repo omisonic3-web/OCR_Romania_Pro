@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QMessageBox
 )
 
-from ocr_engine import OCRJob
+from ocr_engine import OCRJob, tesseract_status
 from themes import THEMES
 
 # Regression fixes: safe cooperative shutdown and tested TXT/checkpoint handling.
@@ -122,7 +122,14 @@ class OCRRomaniaProWindow(QMainWindow):
         self.engine_combo.addItem(
             "RapidOCR + ONNX Runtime (PP-OCRv6 - română)", "rapidocr"
         )
-        self.engine_combo.addItem("Tesseract 5 (ron)", "tesseract")
+        self.engine_combo.addItem("Tesseract 5 (română)", "tesseract")
+        tess_ok, tess_message = tesseract_status()
+        tess_item = self.engine_combo.model().item(1)
+        if not tess_ok:
+            tess_item.setEnabled(False)
+            tess_item.setToolTip(tess_message + " Motorul va fi activat automat când este disponibil.")
+        else:
+            tess_item.setToolTip(tess_message)
         self.engine_combo.currentIndexChanged.connect(self.update_profile_options)
         self.profile_combo = QComboBox()
         self.dpi_spin = QSpinBox()
@@ -179,6 +186,10 @@ class OCRRomaniaProWindow(QMainWindow):
         main_layout.addWidget(progress_group, 1)
 
         self.update_profile_options()
+        if not tess_ok:
+            self.log_console.append("[INFO] Tesseract este indisponibil; folosește RapidOCR (ONNX).")
+        else:
+            self.log_console.append("[INFO] " + tess_message)
         self.apply_theme(self.theme_combo.currentText())
 
     def apply_theme(self, theme_name: str):
