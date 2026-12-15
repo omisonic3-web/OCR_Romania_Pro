@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - '**.py'
+      - 'tests/**.py'
       - 'requirements.txt'
       - 'config.example.json'
       - 'build_exe.bat'
