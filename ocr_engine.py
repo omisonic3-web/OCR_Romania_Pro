@@ -55,7 +55,7 @@ class OCRJob:
             model_type=ModelType.TINY if self.rapid_model=="tiny" else ModelType.SMALL
             # ONNX Runtime este motorul implicit RapidOCR; nu suprascriem engine_type.
             # Astfel evităm incompatibilitățile de validare Enum dintre versiunile RapidOCR.
-            params={"Det.lang_type":"multi","Det.model_type":model_type,
+            params={"Det.lang_type":"ro","Det.model_type":model_type,
                     "Det.ocr_version":OCRVersion.PPOCRV6,"Rec.lang_type":"ro",
                     "Rec.model_type":model_type,"Rec.ocr_version":OCRVersion.PPOCRV6}
             try:self.rapid_engine=RapidOCR(params=params)
@@ -84,7 +84,11 @@ class OCRJob:
         if p.exists():
             try:
                 d=json.loads(p.read_text(encoding="utf-8"))
-                if (d.get("dpi")==self.dpi and d.get("profile")==self.profile and d.get("language")==self.lang
+                size=d.get("size") or [0,0]
+                # Checkpoint-urile paginilor eșuate (salvate cu dimensiunea [0, 0])
+                # nu trebuie considerate finalizate; pagina va fi reîncercată.
+                valid_size=len(size)==2 and int(size[0])>0 and int(size[1])>0
+                if (valid_size and d.get("dpi")==self.dpi and d.get("profile")==self.profile and d.get("language")==self.lang
                     and d.get("engine","tesseract")==self.engine):return d
                 p.unlink(missing_ok=True)
             except Exception:p.unlink(missing_ok=True)
