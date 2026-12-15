@@ -33,6 +33,24 @@ jobs:
           if (!(Test-Path 'vendor/Tesseract-OCR/tessdata/ron.traineddata')) {
             throw 'Romanian Tesseract language data was not downloaded.'
           }
+      - name: Download and verify RapidOCR ONNX models
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path 'vendor/rapidocr_models' | Out-Null
+          $models = @(
+            @{ Name='PP-OCRv6_det_tiny.onnx'; Url='https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/det/PP-OCRv6_det_tiny.onnx'; Sha='f42c0fbd294d95eac1a550e131b277dac97462c8025fa4b6c3cec1b7894bd3d5' },
+            @{ Name='PP-OCRv6_rec_tiny.onnx'; Url='https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_tiny.onnx'; Sha='e16e242de5937ad92609223f19bc2aff3727ee40b095f996907c24749bad251b' },
+            @{ Name='PP-OCRv6_det_small.onnx'; Url='https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/det/PP-OCRv6_det_small.onnx'; Sha='090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f' },
+            @{ Name='PP-OCRv6_rec_small.onnx'; Url='https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx'; Sha='6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884' },
+            @{ Name='ch_ppocr_mobile_v2.0_cls_mobile.onnx'; Url='https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.onnx'; Sha='e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c' }
+          )
+          foreach ($model in $models) {
+            $target = Join-Path 'vendor/rapidocr_models' $model.Name
+            Invoke-WebRequest -Uri $model.Url -OutFile $target
+            $actual = (Get-FileHash -Path $target -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $model.Sha) { throw "SHA256 mismatch for $($model.Name): $actual" }
+            Write-Host "Verified $($model.Name)"
+          }
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements.txt pyinstaller
       - run: python -m compileall -q .
@@ -40,7 +58,7 @@ jobs:
       - name: Build Windows application with bundled Tesseract
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --name OCR-Romania-Pro --icon=assets/ocr-romania-pro.ico --add-data "assets/ocr-romania-pro.ico;assets" --add-data "vendor/Tesseract-OCR;tesseract" --collect-all PySide6 --collect-all pymupdf --collect-all rapidocr --collect-all onnxruntime main.py
+          pyinstaller --noconfirm --clean --windowed --name OCR-Romania-Pro --icon=assets/ocr-romania-pro.ico --add-data "assets/ocr-romania-pro.ico;assets" --add-data "vendor/Tesseract-OCR;tesseract" --add-data "vendor/rapidocr_models;rapidocr_models" --collect-all PySide6 --collect-all pymupdf --collect-all rapidocr --collect-all onnxruntime main.py
       - uses: actions/upload-artifact@v4
         with:
           name: OCR-Romania-Pro-Windows
