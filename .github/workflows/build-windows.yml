@@ -59,6 +59,29 @@ jobs:
         shell: pwsh
         run: |
           pyinstaller --noconfirm --clean --windowed --name OCR-Romania-Pro --icon=assets/ocr-romania-pro.ico --add-data "assets/ocr-romania-pro.ico;assets" --add-data "vendor/Tesseract-OCR;tesseract" --add-data "vendor/rapidocr_models;rapidocr_models" --collect-all PySide6 --collect-all pymupdf --collect-all rapidocr --collect-all onnxruntime main.py
+      - name: Verify offline models and Tesseract in packaged application
+        shell: pwsh
+        run: |
+          $root = 'dist/OCR-Romania-Pro'
+          $required = @(
+            '_internal/rapidocr_models/PP-OCRv6_det_tiny.onnx',
+            '_internal/rapidocr_models/PP-OCRv6_rec_tiny.onnx',
+            '_internal/rapidocr_models/PP-OCRv6_det_small.onnx',
+            '_internal/rapidocr_models/PP-OCRv6_rec_small.onnx',
+            '_internal/rapidocr_models/ch_ppocr_mobile_v2.0_cls_mobile.onnx',
+            '_internal/tesseract/tesseract.exe',
+            '_internal/tesseract/tessdata/ron.traineddata'
+          )
+          foreach ($relative in $required) {
+            $path = Join-Path $root $relative
+            if (!(Test-Path $path -PathType Leaf)) {
+              throw "Offline package is incomplete; missing: $path"
+            }
+            if ((Get-Item $path).Length -le 0) {
+              throw "Packaged file is empty: $path"
+            }
+            Write-Host "Verified packaged file: $relative"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: OCR-Romania-Pro-Windows
