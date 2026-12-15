@@ -66,7 +66,7 @@ class OCRJobTests(unittest.TestCase):
             content = txt_path.read_text(encoding="utf-8")
             self.assertIn("\\n===== PAGINA 1 =====\\n", content)
             self.assertIn("\\n===== PAGINA 2 =====\\n", content)
-            self.assertNotIn(r"\\n===== PAGINA", content)
+            self.assertNotIn(r"\n===== PAGINA", content)
             self.assertIsNone(docx_path)
 
     def test_rapidocr_result_is_converted_to_searchable_regions(self):
