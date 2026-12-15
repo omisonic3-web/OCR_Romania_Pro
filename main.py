@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
 from ocr_engine import OCRJob
 from themes import THEMES
 
+# Regression fixes: safe cooperative shutdown and tested TXT/checkpoint handling.
+
 
 class OCRWorker(QThread):
     progress = Signal(int, int, str)
