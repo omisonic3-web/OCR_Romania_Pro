@@ -61,7 +61,9 @@ class OCRJob:
         self.progress_cb=progress_cb or (lambda *a:None); self.log_cb=log_cb or (lambda *a:None)
         self.stop=threading.Event(); self.work=output_dir/(source.stem+"_work"); self.pages=self.work/"pages"; self.cfg=config()
         self.lang=self.cfg.get("language","ron"); self.tessdir=self.cfg.get("tessdata_dir_"+profile,"").strip().strip('"')
-        self.tessarg=f'--tessdata-dir "{self.tessdir}"' if self.tessdir else ""
+        # Nu introducem ghilimele în argumentele pytesseract pe Windows:
+        # shlex(posix=False) le poate transmite ca parte literală a căii.
+        self.tessarg=""
         try:
             stat=self.source.stat()
             self.source_signature={"path":str(self.source.resolve()),"size":stat.st_size,"mtime_ns":stat.st_mtime_ns}
@@ -134,12 +136,25 @@ class OCRJob:
                 f"{bundled_tessdata} și {self.tessdir or '(config necompletat)'}. "
                 "Reinstalează pachetul OCR România Pro sau verifică folderul tessdata."
             )
-        self.tessarg=f'--tessdata-dir "{self.tessdir}"'
-        self.ocr_config=(self.tessarg+" --oem 1 --psm 3").strip()
-        try:v=pytesseract.get_tesseract_version()
-        except Exception as e:raise RuntimeError(f"Tesseract a fost găsit la {cmd}, dar nu poate porni: {e}") from e
-        langs=pytesseract.get_languages(config=self.tessarg)
-        if self.lang not in langs:raise RuntimeError(f"Lipsește modelul {self.lang}.traineddata din directorul tessdata selectat.")
+        # Setăm explicit directorul de date prin variabila de mediu.
+        # Evităm --tessdata-dir cu ghilimele: pe Windows pytesseract/shlex
+        # poate transmite ghilimelele ca parte din argument, iar Tesseract
+        # caută apoi un fișier inexistent de forma '"C:\\...\\tessdata"/ron.traineddata'.
+        os.environ["TESSDATA_PREFIX"] = str(Path(self.tessdir).resolve())
+        self.tessarg=""
+        self.ocr_config="--oem 1 --psm 3"
+        try:
+            v=pytesseract.get_tesseract_version()
+            langs=pytesseract.get_languages(config="")
+        except Exception as e:
+            raise RuntimeError(
+                f"Tesseract nu poate încărca datele OCR din {self.tessdir}: {e}"
+            ) from e
+        if self.lang not in langs:
+            raise RuntimeError(
+                f"Lipsește modelul {self.lang}.traineddata sau nu poate fi încărcat din {self.tessdir}. "
+                f"Limbi detectate: {', '.join(langs) if langs else '(niciuna)'}"
+            )
         self.log(f"Tesseract {v}; profil {self.profile}; limbă {self.lang}.")
     def page_json(self,n):return self.pages/f"{n:06d}.json"
     def read_page(self,n):
