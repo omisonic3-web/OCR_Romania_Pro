@@ -8,6 +8,11 @@
 - Anulare și reluare din checkpoint.
 - Verificare font PDF pentru diacritice.
 
+- PDF cu text selectabil: extragere directă, fără apelarea motorului OCR.
+- PDF mixt: pagini digitale extrase și pagini scanate recunoscute OCR.
+- Modurile Doar extragere text și Forțează OCR.
+- Verificare că PDF-ul exportat nu primește strat text duplicat pe paginile digitale.
+
 ## Volum
 1. 100 pagini pentru validare.
 2. 500 pagini cu monitorizare RAM și disc.
