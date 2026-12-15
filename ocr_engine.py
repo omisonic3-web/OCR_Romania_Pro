@@ -214,7 +214,7 @@ class OCRJob:
             words.append({"text":value,"x":x,"y":y,"w":w,"h":h})
             key=(item[5] if len(item)>5 else 0,item[6] if len(item)>6 else 0,item[7] if len(item)>7 else 0)
             lines.setdefault(key,[]).append((x,value))
-        text="\\n".join(" ".join(value for _,value in sorted(line)) for _,line in sorted(lines.items())).strip()
+        text="\n".join(" ".join(value for _,value in sorted(line)) for _,line in sorted(lines.items())).strip()
         meaningful=sum(ch.isalnum() for ch in text)
         size=(max(1,int(round(page.rect.width*scale))),
               max(1,int(round(page.rect.height*scale))))
