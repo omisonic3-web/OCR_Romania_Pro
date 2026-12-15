@@ -19,11 +19,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Install Tesseract 5
+        shell: pwsh
+        run: |
+          choco install tesseract --yes --no-progress
+          $source = Join-Path $env:ProgramFiles 'Tesseract-OCR'
+          if (!(Test-Path (Join-Path $source 'tesseract.exe'))) {
+            throw "Tesseract installation not found at $source"
+          }
+          New-Item -ItemType Directory -Force -Path 'vendor/Tesseract-OCR/tessdata' | Out-Null
+          Copy-Item "$source/*" 'vendor/Tesseract-OCR' -Recurse -Force
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/ron.traineddata' -OutFile 'vendor/Tesseract-OCR/tessdata/ron.traineddata'
+          if (!(Test-Path 'vendor/Tesseract-OCR/tessdata/ron.traineddata')) {
+            throw 'Romanian Tesseract language data was not downloaded.'
+          }
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements.txt pyinstaller
       - run: python -m compileall -q .
       - run: python -m unittest discover -s tests -v
-      - run: pyinstaller --noconfirm --clean --windowed --name OCR-Romania-Pro --icon=assets/ocr-romania-pro.ico --add-data "assets/ocr-romania-pro.ico;assets" --collect-all PySide6 --collect-all pymupdf --collect-all rapidocr --collect-all onnxruntime main.py
+      - name: Build Windows application with bundled Tesseract
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name OCR-Romania-Pro --icon=assets/ocr-romania-pro.ico --add-data "assets/ocr-romania-pro.ico;assets" --add-data "vendor/Tesseract-OCR;tesseract" --collect-all PySide6 --collect-all pymupdf --collect-all rapidocr --collect-all onnxruntime main.py
       - uses: actions/upload-artifact@v4
         with:
           name: OCR-Romania-Pro-Windows
