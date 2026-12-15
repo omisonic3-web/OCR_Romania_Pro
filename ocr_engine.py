@@ -18,6 +18,10 @@ class OCRJob:
         self.source=source; self.output_dir=output_dir; self.dpi=dpi; self.profile=profile
         self.progress_cb=progress_cb or (lambda *a:None); self.log_cb=log_cb or (lambda *a:None)
         self.stop=threading.Event(); self.work=output_dir/(source.stem+"_work"); self.pages=self.work/"pages"; self.cfg=config()
+        self.lang=self.cfg.get("language","ron")
+        self.tessdir=self.cfg.get("tessdata_dir_"+profile,"").strip()
+        self.tessarg=f'--tessdata-dir "{self.tessdir}"' if self.tessdir else ""
+        self.ocr_config=(self.tessarg+" --oem 1 --psm 3").strip()
     def cancel(self):self.stop.set()
     def log(self,s):self.log_cb(s)
     def setup(self):
@@ -25,18 +29,21 @@ class OCRJob:
         if cmd:pytesseract.pytesseract.tesseract_cmd=cmd
         try:v=pytesseract.get_tesseract_version()
         except Exception as e:raise RuntimeError("Tesseract 5.x nu a fost găsit. Configurează tesseract_cmd în config.json.") from e
-        langs=pytesseract.get_languages(config="")
-        if "ron" not in langs:raise RuntimeError("Lipsește modelul românesc ron.traineddata din tessdata.")
-        self.log(f"Tesseract {v}; limbi: {', '.join(langs)}")
+        langs=pytesseract.get_languages(config=self.tessarg)
+        if self.lang not in langs:raise RuntimeError(f"Lipsește modelul {self.lang}.traineddata din directorul tessdata selectat.")
+        self.log(f"Tesseract {v}; profil {self.profile}; limbă {self.lang}.")
     def page_json(self,n):return self.pages/f"{n:06d}.json"
     def read_page(self,n):
         p=self.page_json(n)
         if p.exists():
-            try:return json.loads(p.read_text(encoding="utf-8"))
+            try:
+                d=json.loads(p.read_text(encoding="utf-8"))
+                if d.get("dpi")==self.dpi and d.get("profile")==self.profile and d.get("language")==self.lang:return d
+                p.unlink(missing_ok=True)
             except Exception:p.unlink(missing_ok=True)
         return None
     def ocr(self,img):
-        data=pytesseract.image_to_data(img,lang=self.cfg.get("language","ron"),config="--oem 1 --psm 3",output_type=Output.DICT)
+        data=pytesseract.image_to_data(img,lang=self.lang,config=self.ocr_config,output_type=Output.DICT)
         lines={}; words=[]
         for i,raw in enumerate(data["text"]):
             word=(raw or "").strip()
@@ -50,9 +57,9 @@ class OCRJob:
         return text,words,img.size
     def save_page(self,n,text,words,size):
         p=self.page_json(n); tmp=p.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"text":text,"words":words,"size":size},ensure_ascii=False),encoding="utf-8")
-        tmp.replace(p)
-    def render(self,page): 
+        data={"page":n,"text":text,"words":words,"size":size,"dpi":self.dpi,"profile":self.profile,"language":self.lang}
+        tmp.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8"); tmp.replace(p)
+    def render(self,page):
         pix=page.get_pixmap(dpi=self.dpi,colorspace=fitz.csRGB,alpha=False)
         return Image.frombytes("RGB",(pix.width,pix.height),pix.samples)
     def export_pdf(self,total):
