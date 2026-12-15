@@ -1,0 +1,10 @@
+{
+  "tesseract_cmd": "",
+  "language": "ron",
+  "dpi": 300,
+  "profile": "fast",
+  "tessdata_dir_fast": "",
+  "tessdata_dir_best": "",
+  "font_path": "C:/Windows/Fonts/arial.ttf",
+  "keep_intermediate": true
+}
