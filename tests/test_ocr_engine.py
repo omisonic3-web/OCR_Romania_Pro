@@ -45,6 +45,30 @@ class OCRJobTests(unittest.TestCase):
             self.assertIsNone(job.read_page(1))
             self.assertFalse(job.page_json(1).exists())
 
+    def test_checkpoint_is_invalidated_when_source_file_changes(self):
+        with tempfile.TemporaryDirectory() as root:
+            job = self.make_job(root)
+            job.save_page(1, "Text vechi", [], (100, 100))
+            source = job.source
+            source.write_bytes(b"PDF modificat cu alta dimensiune")
+            changed_job = OCRJob(
+                source, job.output_dir, dpi=300, profile="fast", engine="rapidocr"
+            )
+            changed_job.lang = "ro"
+            self.assertIsNone(changed_job.read_page(1))
+
+    def test_txt_export_writes_real_newlines(self):
+        with tempfile.TemporaryDirectory() as root:
+            job = self.make_job(root)
+            job.save_page(1, "Prima pagină", [], (100, 100))
+            job.save_page(2, "A doua pagină", [], (100, 100))
+            txt_path, docx_path = job.export_text(2, write_txt=True, write_docx=False)
+            content = txt_path.read_text(encoding="utf-8")
+            self.assertIn("\\n===== PAGINA 1 =====\\n", content)
+            self.assertIn("\\n===== PAGINA 2 =====\\n", content)
+            self.assertNotIn(r"\\n===== PAGINA", content)
+            self.assertIsNone(docx_path)
+
     def test_rapidocr_result_is_converted_to_searchable_regions(self):
         with tempfile.TemporaryDirectory() as root:
             job = self.make_job(root)
