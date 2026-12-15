@@ -9,6 +9,7 @@ from docx.shared import Pt
 
 BASE=Path(__file__).resolve().parent
 APP_DIR=Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else BASE
+INTERNAL_DIR=APP_DIR / "_internal"
 
 def find_tesseract(configured=""):
     """Resolve Tesseract from config, PATH, or standard Windows install folders."""
@@ -22,6 +23,7 @@ def find_tesseract(configured=""):
         Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"Tesseract-OCR"/"tesseract.exe",
         Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)"))/"Tesseract-OCR"/"tesseract.exe",
         Path(os.environ.get("LOCALAPPDATA", ""))/"Programs"/"Tesseract-OCR"/"tesseract.exe",
+        INTERNAL_DIR/"tesseract"/"tesseract.exe",
         APP_DIR/"tesseract"/"tesseract.exe",
         APP_DIR/"Tesseract-OCR"/"tesseract.exe",
         BASE/"tesseract"/"tesseract.exe",
@@ -38,8 +40,11 @@ def tesseract_status():
     cmd=find_tesseract(cfg.get("tesseract_cmd",""))
     if not cmd:
         return False, "Tesseract 5 nu este inclus sau instalat."
-    configured=(cfg.get("tessdata_dir_fast","") or cfg.get("tessdata_dir_best","")).strip()
-    tessdata=Path(configured) if configured else Path(cmd).resolve().parent/"tessdata"
+    configured=(cfg.get("tessdata_dir_fast","") or cfg.get("tessdata_dir_best","")).strip().strip('"')
+    bundled=Path(cmd).resolve().parent/"tessdata"
+    tessdata=Path(configured) if configured else bundled
+    if not (tessdata/"ron.traineddata").is_file() and (bundled/"ron.traineddata").is_file():
+        tessdata=bundled
     if not (tessdata/"ron.traineddata").is_file():
         return False, f"Lipsește ron.traineddata din {tessdata}"
     return True, f"Tesseract disponibil: {cmd}"
@@ -77,7 +82,9 @@ class OCRJob:
             # ONNX Runtime este motorul implicit RapidOCR; nu suprascriem engine_type.
             # Astfel evităm incompatibilitățile de validare Enum dintre versiunile RapidOCR.
             # Modelele PP-OCRv6 sunt incluse în distribuția Windows pentru funcționare offline.
-            model_root = APP_DIR / "rapidocr_models"
+            model_root = INTERNAL_DIR / "rapidocr_models"
+            if not model_root.is_dir():
+                model_root = APP_DIR / "rapidocr_models"
             if not model_root.is_dir():
                 model_root = BASE / "vendor" / "rapidocr_models"
             det_name = f"PP-OCRv6_det_{self.rapid_model}.onnx"
@@ -114,12 +121,21 @@ class OCRJob:
                 "Alternativ, selectează motorul RapidOCR (ONNX), care nu necesită Tesseract."
             )
         pytesseract.pytesseract.tesseract_cmd=cmd
-        if not self.tessdir:
-            bundled_tessdata=Path(cmd).resolve().parent/"tessdata"
-            if bundled_tessdata.is_dir():
-                self.tessdir=str(bundled_tessdata)
-                self.tessarg=f'--tessdata-dir "{self.tessdir}"'
-                self.ocr_config=(self.tessarg+" --oem 1 --psm 3").strip()
+        bundled_tessdata=Path(cmd).resolve().parent/"tessdata"
+        configured_tessdata=Path(self.tessdir) if self.tessdir else None
+        # Preferăm modelul românesc inclus lângă executabilul Tesseract din pachet.
+        if (bundled_tessdata/"ron.traineddata").is_file():
+            self.tessdir=str(bundled_tessdata)
+        elif configured_tessdata and (configured_tessdata/"ron.traineddata").is_file():
+            self.tessdir=str(configured_tessdata)
+        else:
+            raise RuntimeError(
+                "Nu găsesc ron.traineddata. Am verificat: "
+                f"{bundled_tessdata} și {self.tessdir or '(config necompletat)'}. "
+                "Reinstalează pachetul OCR România Pro sau verifică folderul tessdata."
+            )
+        self.tessarg=f'--tessdata-dir "{self.tessdir}"'
+        self.ocr_config=(self.tessarg+" --oem 1 --psm 3").strip()
         try:v=pytesseract.get_tesseract_version()
         except Exception as e:raise RuntimeError(f"Tesseract a fost găsit la {cmd}, dar nu poate porni: {e}") from e
         langs=pytesseract.get_languages(config=self.tessarg)
