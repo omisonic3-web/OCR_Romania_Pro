@@ -1,0 +1,115 @@
+from __future__ import annotations
+import json, os, threading, time
+from pathlib import Path
+import fitz, pytesseract
+from PIL import Image
+from pytesseract import Output
+from docx import Document
+from docx.shared import Pt
+
+BASE=Path(__file__).resolve().parent
+def config():
+    p=BASE/"config.json"
+    try:return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:return {"tesseract_cmd":"","language":"ron","font_path":"C:/Windows/Fonts/arial.ttf"}
+
+class OCRJob:
+    def __init__(self,source,output_dir,dpi=300,profile="fast",progress_cb=None,log_cb=None):
+        self.source=source; self.output_dir=output_dir; self.dpi=dpi; self.profile=profile
+        self.progress_cb=progress_cb or (lambda *a:None); self.log_cb=log_cb or (lambda *a:None)
+        self.stop=threading.Event(); self.work=output_dir/(source.stem+"_work"); self.pages=self.work/"pages"; self.cfg=config()
+    def cancel(self):self.stop.set()
+    def log(self,s):self.log_cb(s)
+    def setup(self):
+        cmd=self.cfg.get("tesseract_cmd","").strip()
+        if cmd:pytesseract.pytesseract.tesseract_cmd=cmd
+        try:v=pytesseract.get_tesseract_version()
+        except Exception as e:raise RuntimeError("Tesseract 5.x nu a fost găsit. Configurează tesseract_cmd în config.json.") from e
+        langs=pytesseract.get_languages(config="")
+        if "ron" not in langs:raise RuntimeError("Lipsește modelul românesc ron.traineddata din tessdata.")
+        self.log(f"Tesseract {v}; limbi: {', '.join(langs)}")
+    def page_json(self,n):return self.pages/f"{n:06d}.json"
+    def read_page(self,n):
+        p=self.page_json(n)
+        if p.exists():
+            try:return json.loads(p.read_text(encoding="utf-8"))
+            except Exception:p.unlink(missing_ok=True)
+        return None
+    def ocr(self,img):
+        data=pytesseract.image_to_data(img,lang=self.cfg.get("language","ron"),config="--oem 1 --psm 3",output_type=Output.DICT)
+        lines={}; words=[]
+        for i,raw in enumerate(data["text"]):
+            word=(raw or "").strip()
+            try:conf=float(data["conf"][i])
+            except (TypeError,ValueError):conf=-1
+            if not word or conf<0:continue
+            x,y,w,h=[int(data[k][i]) for k in ("left","top","width","height")]
+            key=(data["block_num"][i],data["par_num"][i],data["line_num"][i])
+            lines.setdefault(key,[]).append((x,word)); words.append({"text":word,"x":x,"y":y,"w":w,"h":h})
+        text="\n".join(" ".join(w for _,w in sorted(v)) for _,v in sorted(lines.items())).strip()
+        return text,words,img.size
+    def save_page(self,n,text,words,size):
+        p=self.page_json(n); tmp=p.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"text":text,"words":words,"size":size},ensure_ascii=False),encoding="utf-8")
+        tmp.replace(p)
+    def render(self,page): 
+        pix=page.get_pixmap(dpi=self.dpi,colorspace=fitz.csRGB,alpha=False)
+        return Image.frombytes("RGB",(pix.width,pix.height),pix.samples)
+    def export_pdf(self,total):
+        doc=fitz.open(self.source); font=self.cfg.get("font_path","C:/Windows/Fonts/arial.ttf")
+        try:
+            for i in range(total):
+                if self.stop.is_set():raise InterruptedError("Anulat înainte de export; checkpoint-urile au fost păstrate.")
+                d=self.read_page(i+1)
+                if not d:continue
+                page=doc[i]; iw,ih=d["size"]
+                if iw<=0 or ih<=0:continue
+                sx,sy=page.rect.width/iw,page.rect.height/ih
+                fontname="helv"
+                if font and Path(font).exists():
+                    fontname="ocrfont"; page.insert_font(fontname=fontname,fontfile=font)
+                for w in d["words"]:
+                    try:
+                        page.insert_text((w["x"]*sx,(w["y"]+w["h"]*.9)*sy),w["text"],
+                          fontsize=max(3.5,min(28,w["h"]*sy*.82)),fontname=fontname,render_mode=3)
+                    except Exception:continue
+            out=self.output_dir/(self.source.stem+"_cautabil.pdf")
+            doc.save(out,garbage=4,deflate=True); return out
+        finally:doc.close()
+    def export_text(self,total):
+        txt=self.output_dir/(self.source.stem+".txt"); docx=self.output_dir/(self.source.stem+".docx")
+        word=Document(); word.styles["Normal"].font.name="Arial"; word.styles["Normal"].font.size=Pt(10)
+        with txt.open("w",encoding="utf-8",newline="\n") as f:
+            for i in range(total):
+                d=self.read_page(i+1); text=d["text"] if d else ""
+                f.write(f"\n\n===== PAGINA {i+1} =====\n{text}\n")
+                if i:word.add_page_break()
+                word.add_paragraph(text)
+        word.save(docx); return txt,docx
+    def run(self):
+        if not self.source.is_file():raise FileNotFoundError(self.source)
+        self.output_dir.mkdir(parents=True,exist_ok=True); self.pages.mkdir(parents=True,exist_ok=True); self.setup()
+        pdf=fitz.open(self.source); total=pdf.page_count
+        if not total:pdf.close(); raise RuntimeError("PDF fără pagini.")
+        self.log(f"{self.source.name}: {total:,} pagini; {self.dpi} DPI; profil {self.profile}.")
+        start=time.time(); errors=[]
+        try:
+            for i in range(total):
+                if self.stop.is_set():raise InterruptedError("Anulat. Relansează aceeași lucrare pentru reluare.")
+                n=i+1
+                if self.read_page(n):self.progress_cb(n,total,f"pagina {n} existentă"); continue
+                try:
+                    text,words,size=self.ocr(self.render(pdf[i])); self.save_page(n,text,words,size)
+                    self.log(f"Pagina {n:,}/{total:,}: {len(words)} cuvinte.")
+                except Exception as e:
+                    errors.append({"page":n,"error":str(e)}); self.save_page(n,"",[],[0,0]); self.log(f"Eroare pagina {n}: {e}")
+                self.progress_cb(n,total,f"pagina {n}")
+        finally:pdf.close()
+        if self.stop.is_set():raise InterruptedError("Anulat; progresul intermediar a fost păstrat.")
+        outpdf=self.export_pdf(total); outtxt,outdocx=self.export_text(total)
+        report={"source":str(self.source),"pages":total,"dpi":self.dpi,"profile":self.profile,
+          "errors":errors,"elapsed_seconds":round(time.time()-start,2),
+          "outputs":[str(outpdf),str(outdocx),str(outtxt)]}
+        (self.output_dir/"raport_ocr.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+        self.log(f"Finalizat. Pagini cu erori: {len(errors)}.")
+        return self.output_dir
