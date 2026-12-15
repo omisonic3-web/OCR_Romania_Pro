@@ -108,6 +108,26 @@ class OCRJobTests(unittest.TestCase):
             self.assertGreater(len(words), 3)
             self.assertGreater(size[0], 0)
 
+    def test_native_pdf_does_not_initialize_ocr_engine(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root) / "native.pdf"
+            pdf = __import__("fitz").open()
+            page = pdf.new_page()
+            page.insert_text((72, 72), "Text selectabil din document PDF")
+            pdf.save(source)
+            pdf.close()
+            job = OCRJob(
+                source, Path(root) / "out", engine="rapidocr", source_mode="auto",
+                exports={"pdf": False, "docx": False, "txt": False, "report": False},
+            )
+            def unexpected_setup():
+                raise AssertionError("OCR engine should not start for native text")
+            job.setup = unexpected_setup
+            job.run()
+            saved = job.read_page(1)
+            self.assertEqual(saved["origin"], "native")
+            self.assertIn("selectabil", saved["text"])
+
     def test_extract_only_mode_is_part_of_checkpoint_identity(self):
         with tempfile.TemporaryDirectory() as root:
             source = Path(root) / "sample.pdf"
