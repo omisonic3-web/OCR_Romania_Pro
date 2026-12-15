@@ -19,15 +19,15 @@ Aplicație desktop Windows pentru OCR local în limba română, proiectată pent
 ## Instalare pentru dezvoltare
 1. Windows 10/11 x64 și Python 3.11.
 2. Creați un mediu virtual și instalați dependențele: pip install -r requirements.txt.
-3. Pentru build local cu ambele motoare, puneți distribuția Tesseract 5 în `vendor/Tesseract-OCR/`, inclusiv `tesseract.exe`, DLL-urile și `tessdata/ron.traineddata`. Dacă folderul lipsește, build-ul local rămâne RapidOCR-only.
+3. Pentru build local cu ambele motoare, puneți distribuția Tesseract 5 în `vendor/Tesseract-OCR/`, inclusiv `tesseract.exe`, DLL-urile și `tessdata/ron.traineddata`. Modelele RapidOCR trebuie să existe în `vendor/rapidocr_models/`; workflow-ul GitHub Actions le descarcă și verifică automat prin SHA256.
 4. Copiați config.example.json în config.json.
 5. Rulați install.bat, apoi start.bat.
 
 ## ONNX și utilizarea offline
-RapidOCR folosește ONNX Runtime CPU. PP-OCRv6 Tiny și Small au rutare multilingvă care include româna. RapidOCR poate descărca automat modelele necesare la prima inițializare; pentru un calculator complet fără internet, modelele ONNX trebuie pre-descărcate și incluse în distribuție. Această etapă de împachetare offline nu este încă declarată finalizată.
+RapidOCR folosește ONNX Runtime CPU. PP-OCRv6 Tiny și Small au rutare multilingvă care include româna. Workflow-ul Windows descarcă și verifică prin SHA256 modelele PP-OCRv6 Tiny și Small pentru detecție și recunoaștere, plus clasificatorul de orientare PP-OCRv4. Aplicația indică explicit dacă găsește setul local; în acest caz RapidOCR folosește căile locale și nu descarcă modele la prima pornire.
 
 ## EXE
-Rulați build_exe.bat. Rezultatul este în dist\OCR-Romania-Pro\. Build-ul include pachetele RapidOCR și ONNX Runtime, dar includerea tuturor modelelor și a Tesseract într-un instalator complet offline necesită un pas separat și test pe Windows curat.
+Rulați build_exe.bat. Rezultatul este în dist\OCR-Romania-Pro\. Build-ul GitHub Actions include Tesseract 5, datele românești și modelele ONNX necesare ambelor profiluri RapidOCR. Este încă necesară verificarea practică pe un calculator Windows fără internet înainte de a declara distribuția complet offline.
 
 ## Limitări cunoscute
 - DOCX păstrează textul și separarea pe pagini, nu reproduce fidel coloane și tabele complexe.
