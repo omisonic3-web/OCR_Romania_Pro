@@ -76,13 +76,33 @@ class OCRJob:
             model_type=ModelType.TINY if self.rapid_model=="tiny" else ModelType.SMALL
             # ONNX Runtime este motorul implicit RapidOCR; nu suprascriem engine_type.
             # Astfel evităm incompatibilitățile de validare Enum dintre versiunile RapidOCR.
+            # Modelele PP-OCRv6 sunt incluse în distribuția Windows pentru funcționare offline.
+            model_root = APP_DIR / "rapidocr_models"
+            if not model_root.is_dir():
+                model_root = BASE / "vendor" / "rapidocr_models"
+            det_name = f"PP-OCRv6_det_{self.rapid_model}.onnx"
+            rec_name = f"PP-OCRv6_rec_{self.rapid_model}.onnx"
+            det_path = model_root / det_name
+            rec_path = model_root / rec_name
+            cls_path = model_root / "ch_ppocr_mobile_v2.0_cls_mobile.onnx"
             params={"Det.lang_type":"ro","Det.model_type":model_type,
                     "Det.ocr_version":OCRVersion.PPOCRV6,"Rec.lang_type":"ro",
                     "Rec.model_type":model_type,"Rec.ocr_version":OCRVersion.PPOCRV6}
+            required = (det_path, rec_path, cls_path)
+            if all(p.is_file() for p in required):
+                params.update({
+                    "Global.model_root_dir": str(model_root),
+                    "Det.model_path": str(det_path),
+                    "Rec.model_path": str(rec_path),
+                    "Cls.model_path": str(cls_path),
+                })
+                self.log(f"Modele ONNX locale încărcate din: {model_root}")
+            else:
+                missing = ", ".join(p.name for p in required if not p.is_file())
+                self.log(f"[AVERTISMENT] Lipsesc modele ONNX locale ({missing}); RapidOCR poate necesita internet pentru descărcare.")
             try:self.rapid_engine=RapidOCR(params=params)
             except Exception as e:raise RuntimeError(f"Nu pot inițializa RapidOCR/ONNX: {e}") from e
             self.log(f"RapidOCR ONNX Runtime {onnxruntime.__version__}; PP-OCRv6 {self.rapid_model}; română; CPU.")
-            self.log("La prima utilizare, modelele care nu sunt incluse în pachet pot necesita descărcare.")
             return
         if self.engine!="tesseract":raise RuntimeError(f"Motor OCR necunoscut: {self.engine}")
         cmd=find_tesseract(self.cfg.get("tesseract_cmd",""))
