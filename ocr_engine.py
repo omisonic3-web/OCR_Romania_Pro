@@ -1,5 +1,5 @@
 from __future__ import annotations
-import json, threading, time
+import json, threading, time, os, shutil
 from pathlib import Path
 import fitz, pytesseract
 from PIL import Image
@@ -8,6 +8,27 @@ from docx import Document
 from docx.shared import Pt
 
 BASE=Path(__file__).resolve().parent
+
+def find_tesseract(configured=""):
+    """Resolve Tesseract from config, PATH, or standard Windows install folders."""
+    candidates=[]
+    if configured:
+        candidates.append(Path(os.path.expandvars(configured.strip().strip('"'))))
+    found=shutil.which("tesseract")
+    if found:
+        candidates.append(Path(found))
+    candidates.extend([
+        Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"Tesseract-OCR"/"tesseract.exe",
+        Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)"))/"Tesseract-OCR"/"tesseract.exe",
+        Path(os.environ.get("LOCALAPPDATA", ""))/"Programs"/"Tesseract-OCR"/"tesseract.exe",
+        BASE/"tesseract"/"tesseract.exe",
+        BASE/"Tesseract-OCR"/"tesseract.exe",
+    ])
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return ""
+
 def config():
     p=BASE/"config.json"
     try:return json.loads(p.read_text(encoding="utf-8"))
@@ -40,10 +61,17 @@ class OCRJob:
             self.log("La prima utilizare, modelele care nu sunt incluse în pachet pot necesita descărcare.")
             return
         if self.engine!="tesseract":raise RuntimeError(f"Motor OCR necunoscut: {self.engine}")
-        cmd=self.cfg.get("tesseract_cmd","").strip()
-        if cmd:pytesseract.pytesseract.tesseract_cmd=cmd
+        cmd=find_tesseract(self.cfg.get("tesseract_cmd",""))
+        if not cmd:
+            raise RuntimeError(
+                "Tesseract 5.x nu a fost găsit. Instalează Tesseract OCR 5 pentru Windows "
+                'sau setează în config.json calea completă, de exemplu: '
+                '"tesseract_cmd": "C:/Program Files/Tesseract-OCR/tesseract.exe". '
+                "Alternativ, selectează motorul RapidOCR (ONNX), care nu necesită Tesseract."
+            )
+        pytesseract.pytesseract.tesseract_cmd=cmd
         try:v=pytesseract.get_tesseract_version()
-        except Exception as e:raise RuntimeError("Tesseract 5.x nu a fost găsit. Configurează tesseract_cmd în config.json.") from e
+        except Exception as e:raise RuntimeError(f"Tesseract a fost găsit la {cmd}, dar nu poate porni: {e}") from e
         langs=pytesseract.get_languages(config=self.tessarg)
         if self.lang not in langs:raise RuntimeError(f"Lipsește modelul {self.lang}.traineddata din directorul tessdata selectat.")
         self.log(f"Tesseract {v}; profil {self.profile}; limbă {self.lang}.")
