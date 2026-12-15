@@ -64,8 +64,8 @@ class OCRJobTests(unittest.TestCase):
             job.save_page(2, "A doua pagină", [], (100, 100))
             txt_path, docx_path = job.export_text(2, write_txt=True, write_docx=False)
             content = txt_path.read_text(encoding="utf-8")
-            self.assertIn("\\n===== PAGINA 1 =====\\n", content)
-            self.assertIn("\\n===== PAGINA 2 =====\\n", content)
+            self.assertIn("\n===== PAGINA 1 =====\n", content)
+            self.assertIn("\n===== PAGINA 2 =====\n", content)
             self.assertNotIn(r"\n===== PAGINA", content)
             self.assertIsNone(docx_path)
 
