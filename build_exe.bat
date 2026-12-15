@@ -1,0 +1,7 @@
+@echo off
+chcp 65001 >nul
+cd /d "%~dp0"
+call .venv\Scripts\activate
+pip install pyinstaller
+pyinstaller --noconfirm --clean --windowed --name OCR-Romania-Pro --collect-all PySide6 --collect-all pymupdf main.py
+pause
