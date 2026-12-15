@@ -16,9 +16,6 @@ def find_tesseract(configured=""):
     candidates=[]
     if configured:
         candidates.append(Path(os.path.expandvars(configured.strip().strip('"'))))
-    found=shutil.which("tesseract")
-    if found:
-        candidates.append(Path(found))
     candidates.extend([
         Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"Tesseract-OCR"/"tesseract.exe",
         Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)"))/"Tesseract-OCR"/"tesseract.exe",
@@ -29,6 +26,9 @@ def find_tesseract(configured=""):
         BASE/"tesseract"/"tesseract.exe",
         BASE/"Tesseract-OCR"/"tesseract.exe",
     ])
+    found=shutil.which("tesseract")
+    if found:
+        candidates.append(Path(found))
     for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
@@ -60,7 +60,7 @@ class OCRJob:
         self.exports=exports or {"pdf":True,"docx":True,"txt":True,"report":True}
         self.progress_cb=progress_cb or (lambda *a:None); self.log_cb=log_cb or (lambda *a:None)
         self.stop=threading.Event(); self.work=output_dir/(source.stem+"_work"); self.pages=self.work/"pages"; self.cfg=config()
-        self.lang=self.cfg.get("language","ron"); self.tessdir=self.cfg.get("tessdata_dir_"+profile,"").strip()
+        self.lang=self.cfg.get("language","ron"); self.tessdir=self.cfg.get("tessdata_dir_"+profile,"").strip().strip('"')
         self.tessarg=f'--tessdata-dir "{self.tessdir}"' if self.tessdir else ""
         try:
             stat=self.source.stat()
