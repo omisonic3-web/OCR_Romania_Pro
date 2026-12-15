@@ -216,8 +216,8 @@ class OCRJob:
             lines.setdefault(key,[]).append((x,value))
         text="\\n".join(" ".join(value for _,value in sorted(line)) for _,line in sorted(lines.items())).strip()
         meaningful=sum(ch.isalnum() for ch in text)
-        pix=page.get_pixmap(dpi=self.dpi,colorspace=fitz.csRGB,alpha=False)
-        size=(pix.width,pix.height)
+        size=(max(1,int(round(page.rect.width*scale))),
+              max(1,int(round(page.rect.height*scale))))
         if meaningful<12:return "",[],size
         return text,words,size
 
@@ -315,6 +315,7 @@ class OCRJob:
                 if self.read_page(n):self.progress_cb(n,total,f"pagina {n} existentă"); continue
                 try:
                     origin="ocr"
+                    text,words,size="",[],(0,0)
                     if self.source_mode in ("auto","extract"):
                         text,words,size=self.extract_native_text(pdf[i])
                         if text:
