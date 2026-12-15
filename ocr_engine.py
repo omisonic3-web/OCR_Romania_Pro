@@ -1,5 +1,5 @@
 from __future__ import annotations
-import json, os, threading, time
+import json, threading, time
 from pathlib import Path
 import fitz, pytesseract
 from PIL import Image
@@ -14,17 +14,32 @@ def config():
     except Exception:return {"tesseract_cmd":"","language":"ron","font_path":"C:/Windows/Fonts/arial.ttf"}
 
 class OCRJob:
-    def __init__(self,source,output_dir,dpi=300,profile="fast",progress_cb=None,log_cb=None):
-        self.source=source; self.output_dir=output_dir; self.dpi=dpi; self.profile=profile
+    def __init__(self,source,output_dir,dpi=300,profile="fast",progress_cb=None,log_cb=None,engine="tesseract"):
+        self.source=source; self.output_dir=output_dir; self.dpi=dpi; self.profile=profile; self.engine=engine
         self.progress_cb=progress_cb or (lambda *a:None); self.log_cb=log_cb or (lambda *a:None)
         self.stop=threading.Event(); self.work=output_dir/(source.stem+"_work"); self.pages=self.work/"pages"; self.cfg=config()
-        self.lang=self.cfg.get("language","ron")
-        self.tessdir=self.cfg.get("tessdata_dir_"+profile,"").strip()
+        self.lang=self.cfg.get("language","ron"); self.tessdir=self.cfg.get("tessdata_dir_"+profile,"").strip()
         self.tessarg=f'--tessdata-dir "{self.tessdir}"' if self.tessdir else ""
         self.ocr_config=(self.tessarg+" --oem 1 --psm 3").strip()
+        self.rapid_engine=None; self.rapid_model="tiny" if profile=="fast" else "small"
     def cancel(self):self.stop.set()
     def log(self,s):self.log_cb(s)
     def setup(self):
+        if self.engine=="rapidocr":
+            try:
+                from rapidocr import RapidOCR
+                import onnxruntime
+            except ImportError as e:
+                raise RuntimeError("Motorul RapidOCR lipsește. Instalează dependențele cu: pip install rapidocr onnxruntime") from e
+            params={"Det.engine_type":"onnxruntime","Det.lang_type":"multi","Det.model_type":self.rapid_model,
+                    "Det.ocr_version":"PP-OCRv6","Rec.engine_type":"onnxruntime","Rec.lang_type":"ro",
+                    "Rec.model_type":self.rapid_model,"Rec.ocr_version":"PP-OCRv6"}
+            try:self.rapid_engine=RapidOCR(params=params)
+            except Exception as e:raise RuntimeError(f"Nu pot inițializa RapidOCR/ONNX: {e}") from e
+            self.log(f"RapidOCR ONNX Runtime {onnxruntime.__version__}; PP-OCRv6 {self.rapid_model}; română; CPU.")
+            self.log("La prima utilizare, modelele care nu sunt incluse în pachet pot necesita descărcare.")
+            return
+        if self.engine!="tesseract":raise RuntimeError(f"Motor OCR necunoscut: {self.engine}")
         cmd=self.cfg.get("tesseract_cmd","").strip()
         if cmd:pytesseract.pytesseract.tesseract_cmd=cmd
         try:v=pytesseract.get_tesseract_version()
@@ -38,11 +53,34 @@ class OCRJob:
         if p.exists():
             try:
                 d=json.loads(p.read_text(encoding="utf-8"))
-                if d.get("dpi")==self.dpi and d.get("profile")==self.profile and d.get("language")==self.lang:return d
+                if (d.get("dpi")==self.dpi and d.get("profile")==self.profile and d.get("language")==self.lang
+                    and d.get("engine","tesseract")==self.engine):return d
                 p.unlink(missing_ok=True)
             except Exception:p.unlink(missing_ok=True)
         return None
     def ocr(self,img):
+        if self.engine=="rapidocr":
+            import numpy as np
+            result=self.rapid_engine(np.asarray(img.convert("RGB")))
+            boxes=getattr(result,"boxes",None) if result is not None else None
+            texts=getattr(result,"txts",None) if result is not None else None
+            if boxes is None or texts is None:return "",[],img.size
+            entries=[]; scores=getattr(result,"scores",None)
+            for idx,(box,raw) in enumerate(zip(boxes,texts)):
+                text=(raw or "").strip()
+                if not text:continue
+                try:
+                    xs=[float(p[0]) for p in box]; ys=[float(p[1]) for p in box]
+                    x0,y0=min(xs),min(ys); x1,y1=max(xs),max(ys)
+                    score=float(scores[idx]) if scores is not None else 1.0
+                except (TypeError,ValueError,IndexError):continue
+                entries.append((y0,x0,{"text":text,"x":max(0,int(x0)),"y":max(0,int(y0)),
+                    "w":max(1,int(x1-x0)),"h":max(1,int(y1-y0)),"confidence":round(score,4)}))
+            if entries:
+                line_height=max(1,sorted(e[2]["h"] for e in entries)[len(entries)//2])
+                entries.sort(key=lambda e:(round(e[0]/line_height),e[1]))
+            words=[e[2] for e in entries]
+            return "\n".join(w["text"] for w in words).strip(),words,img.size
         data=pytesseract.image_to_data(img,lang=self.lang,config=self.ocr_config,output_type=Output.DICT)
         lines={}; words=[]
         for i,raw in enumerate(data["text"]):
@@ -57,7 +95,8 @@ class OCRJob:
         return text,words,img.size
     def save_page(self,n,text,words,size):
         p=self.page_json(n); tmp=p.with_suffix(".tmp")
-        data={"page":n,"text":text,"words":words,"size":size,"dpi":self.dpi,"profile":self.profile,"language":self.lang}
+        data={"page":n,"text":text,"words":words,"size":size,"dpi":self.dpi,"profile":self.profile,
+              "language":self.lang,"engine":self.engine,"model":("PP-OCRv6-"+self.rapid_model if self.engine=="rapidocr" else "tesseract")}
         tmp.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8"); tmp.replace(p)
     def render(self,page):
         pix=page.get_pixmap(dpi=self.dpi,colorspace=fitz.csRGB,alpha=False)
@@ -71,17 +110,12 @@ class OCRJob:
                 if not d:continue
                 page=doc[i]; iw,ih=d["size"]
                 if iw<=0 or ih<=0:continue
-                sx,sy=page.rect.width/iw,page.rect.height/ih
-                fontname="helv"
-                if font and Path(font).exists():
-                    fontname="ocrfont"; page.insert_font(fontname=fontname,fontfile=font)
+                sx,sy=page.rect.width/iw,page.rect.height/ih; fontname="helv"
+                if font and Path(font).exists():fontname="ocrfont"; page.insert_font(fontname=fontname,fontfile=font)
                 for w in d["words"]:
-                    try:
-                        page.insert_text((w["x"]*sx,(w["y"]+w["h"]*.9)*sy),w["text"],
-                          fontsize=max(3.5,min(28,w["h"]*sy*.82)),fontname=fontname,render_mode=3)
+                    try:page.insert_text((w["x"]*sx,(w["y"]+w["h"]*.9)*sy),w["text"],fontsize=max(3.5,min(28,w["h"]*sy*.82)),fontname=fontname,render_mode=3)
                     except Exception:continue
-            out=self.output_dir/(self.source.stem+"_cautabil.pdf")
-            doc.save(out,garbage=4,deflate=True); return out
+            out=self.output_dir/(self.source.stem+"_cautabil.pdf"); doc.save(out,garbage=4,deflate=True); return out
         finally:doc.close()
     def export_text(self,total):
         txt=self.output_dir/(self.source.stem+".txt"); docx=self.output_dir/(self.source.stem+".docx")
@@ -98,7 +132,7 @@ class OCRJob:
         self.output_dir.mkdir(parents=True,exist_ok=True); self.pages.mkdir(parents=True,exist_ok=True); self.setup()
         pdf=fitz.open(self.source); total=pdf.page_count
         if not total:pdf.close(); raise RuntimeError("PDF fără pagini.")
-        self.log(f"{self.source.name}: {total:,} pagini; {self.dpi} DPI; profil {self.profile}.")
+        self.log(f"{self.source.name}: {total:,} pagini; {self.dpi} DPI; profil {self.profile}; motor {self.engine}.")
         start=time.time(); errors=[]
         try:
             for i in range(total):
@@ -107,16 +141,16 @@ class OCRJob:
                 if self.read_page(n):self.progress_cb(n,total,f"pagina {n} existentă"); continue
                 try:
                     text,words,size=self.ocr(self.render(pdf[i])); self.save_page(n,text,words,size)
-                    self.log(f"Pagina {n:,}/{total:,}: {len(words)} cuvinte.")
+                    self.log(f"Pagina {n:,}/{total:,}: {len(words)} regiuni de text.")
                 except Exception as e:
                     errors.append({"page":n,"error":str(e)}); self.save_page(n,"",[],[0,0]); self.log(f"Eroare pagina {n}: {e}")
                 self.progress_cb(n,total,f"pagina {n}")
         finally:pdf.close()
         if self.stop.is_set():raise InterruptedError("Anulat; progresul intermediar a fost păstrat.")
         outpdf=self.export_pdf(total); outtxt,outdocx=self.export_text(total)
-        report={"source":str(self.source),"pages":total,"dpi":self.dpi,"profile":self.profile,
-          "errors":errors,"elapsed_seconds":round(time.time()-start,2),
-          "outputs":[str(outpdf),str(outdocx),str(outtxt)]}
+        report={"source":str(self.source),"pages":total,"dpi":self.dpi,"profile":self.profile,"engine":self.engine,
+          "model":("PP-OCRv6-"+self.rapid_model if self.engine=="rapidocr" else "Tesseract"),
+          "errors":errors,"elapsed_seconds":round(time.time()-start,2),"outputs":[str(outpdf),str(outdocx),str(outtxt)]}
         (self.output_dir/"raport_ocr.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
         self.log(f"Finalizat. Pagini cu erori: {len(errors)}.")
         return self.output_dir
