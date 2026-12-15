@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from PIL import Image
 
-from ocr_engine import OCRJob
+from ocr_engine import OCRJob, rapidocr_model_files
 
 
 class OCRJobTests(unittest.TestCase):
@@ -17,6 +17,26 @@ class OCRJobTests(unittest.TestCase):
         job.lang = "ro" if engine == "rapidocr" else "ron"
         job.pages.mkdir(parents=True, exist_ok=True)
         return job
+
+    def test_rapidocr_model_set_is_found_locally(self):
+        with tempfile.TemporaryDirectory() as root:
+            model_dir = Path(root) / "rapidocr_models"
+            model_dir.mkdir()
+            names = (
+                "PP-OCRv6_det_tiny.onnx",
+                "PP-OCRv6_rec_tiny.onnx",
+                "ch_ppocr_mobile_v2.0_cls_mobile.onnx",
+            )
+            for name in names:
+                (model_dir / name).write_bytes(b"onnx")
+            found_root, paths = rapidocr_model_files("fast", roots=[model_dir])
+            self.assertEqual(found_root, model_dir)
+            self.assertEqual(tuple(path.name for path in paths), names)
+
+    def test_rapidocr_missing_models_fail_closed_for_offline_mode(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(RuntimeError, "evita descărcarea"):
+                rapidocr_model_files("best", roots=[Path(root)])
 
     def test_valid_checkpoint_is_reused(self):
         with tempfile.TemporaryDirectory() as root:
