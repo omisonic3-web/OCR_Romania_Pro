@@ -6,5 +6,10 @@
   "tessdata_dir_fast": "",
   "tessdata_dir_best": "",
   "font_path": "C:/Windows/Fonts/arial.ttf",
-  "keep_intermediate": true
+  "keep_intermediate": true,
+  "default_engine": "tesseract",
+  "rapidocr_version": "PP-OCRv6",
+  "rapidocr_language": "ro",
+  "rapidocr_engine": "onnxruntime",
+  "rapidocr_device": "CPU"
 }
