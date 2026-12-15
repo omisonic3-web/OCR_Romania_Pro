@@ -13,6 +13,8 @@ Aplicație desktop Windows pentru OCR local în limba română, proiectată pent
 - Procesare pagină cu pagină, checkpoint JSON și reluare.
 - Export PDF căutabil, DOCX și TXT.
 - DPI configurabil și raport de pagini nereușite.
+- Detectare automată a textului PDF deja selectabil; OCR rulează doar pe paginile scanate.
+- Moduri: Automat, Doar extragere text și Forțează OCR.
 - Anulare cooperativă și păstrarea progresului intermediar.
 - Schimbarea motorului sau profilului invalidează automat checkpoint-urile incompatibile.
 
@@ -25,6 +27,9 @@ Aplicație desktop Windows pentru OCR local în limba română, proiectată pent
 
 ## ONNX și utilizarea offline
 RapidOCR folosește ONNX Runtime CPU. PP-OCRv6 Tiny și Small au rutare multilingvă care include româna. Workflow-ul Windows descarcă și verifică prin SHA256 modelele PP-OCRv6 Tiny și Small pentru detecție și recunoaștere, plus clasificatorul de orientare PP-OCRv4. Aplicația indică explicit dacă găsește setul local; în acest caz RapidOCR folosește căile locale și nu descarcă modele la prima pornire.
+
+## Procesarea PDF-urilor cu text selectabil
+În modul **Automat** (implicit), aplicația verifică fiecare pagină. Dacă găsește text selectabil suficient, îl extrage direct, păstrează textul original din PDF și nu rulează OCR pe acea pagină. Dacă pagina nu conține text selectabil suficient, aplică motorul OCR ales. Astfel sunt acceptate și PDF-uri mixte, cu pagini digitale și pagini scanate. Modul **Doar extragere text** nu pornește OCR, iar **Forțează OCR** ignoră stratul text existent.
 
 ## EXE
 Rulați build_exe.bat. Rezultatul este în dist\OCR-Romania-Pro\. Build-ul GitHub Actions include Tesseract 5, datele românești și modelele ONNX necesare ambelor profiluri RapidOCR. Este încă necesară verificarea practică pe un calculator Windows fără internet înainte de a declara distribuția complet offline.
