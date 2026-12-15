@@ -300,22 +300,28 @@ class OCRRomaniaProWindow(QMainWindow):
         self.start_btn.setEnabled(True)
         self.cancel_btn.setEnabled(False)
         self.worker = None
+        if getattr(self, "_close_when_finished", False):
+            self._close_when_finished = False
+            self.close()
 
     def closeEvent(self, event):
         if self.worker and self.worker.isRunning():
             answer = QMessageBox.question(
                 self,
                 "Procesare în desfășurare",
-                "OCR rulează. Dorești să anulezi procesarea și să închizi aplicația?",
+                "OCR rulează. Dorești să anulezi procesarea și să închizi după oprirea sigură?",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
             if answer == QMessageBox.Yes:
+                self._close_when_finished = True
                 self.worker.cancel()
-                self.worker.wait()
-                event.accept()
-            else:
-                event.ignore()
+                self.cancel_btn.setEnabled(False)
+                self.status_label.setText("Se oprește în siguranță înainte de închidere...")
+                self.log_console.append(
+                    "[INFO] Închiderea va continua după terminarea paginii curente."
+                )
+            event.ignore()
         else:
             event.accept()
 
