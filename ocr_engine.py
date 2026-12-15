@@ -1,5 +1,5 @@
 from __future__ import annotations
-import json, threading, time, os, shutil
+import json, threading, time, os, shutil, sys
 from pathlib import Path
 import fitz, pytesseract
 from PIL import Image
@@ -8,6 +8,7 @@ from docx import Document
 from docx.shared import Pt
 
 BASE=Path(__file__).resolve().parent
+APP_DIR=Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else BASE
 
 def find_tesseract(configured=""):
     """Resolve Tesseract from config, PATH, or standard Windows install folders."""
@@ -21,6 +22,8 @@ def find_tesseract(configured=""):
         Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"Tesseract-OCR"/"tesseract.exe",
         Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)"))/"Tesseract-OCR"/"tesseract.exe",
         Path(os.environ.get("LOCALAPPDATA", ""))/"Programs"/"Tesseract-OCR"/"tesseract.exe",
+        APP_DIR/"tesseract"/"tesseract.exe",
+        APP_DIR/"Tesseract-OCR"/"tesseract.exe",
         BASE/"tesseract"/"tesseract.exe",
         BASE/"Tesseract-OCR"/"tesseract.exe",
     ])
@@ -28,6 +31,18 @@ def find_tesseract(configured=""):
         if candidate.is_file():
             return str(candidate)
     return ""
+
+def tesseract_status():
+    """Return whether Tesseract and Romanian language data are available."""
+    cfg=config()
+    cmd=find_tesseract(cfg.get("tesseract_cmd",""))
+    if not cmd:
+        return False, "Tesseract 5 nu este inclus sau instalat."
+    configured=(cfg.get("tessdata_dir_fast","") or cfg.get("tessdata_dir_best","")).strip()
+    tessdata=Path(configured) if configured else Path(cmd).resolve().parent/"tessdata"
+    if not (tessdata/"ron.traineddata").is_file():
+        return False, f"Lipsește ron.traineddata din {tessdata}"
+    return True, f"Tesseract disponibil: {cmd}"
 
 def config():
     p=BASE/"config.json"
@@ -79,6 +94,12 @@ class OCRJob:
                 "Alternativ, selectează motorul RapidOCR (ONNX), care nu necesită Tesseract."
             )
         pytesseract.pytesseract.tesseract_cmd=cmd
+        if not self.tessdir:
+            bundled_tessdata=Path(cmd).resolve().parent/"tessdata"
+            if bundled_tessdata.is_dir():
+                self.tessdir=str(bundled_tessdata)
+                self.tessarg=f'--tessdata-dir "{self.tessdir}"'
+                self.ocr_config=(self.tessarg+" --oem 1 --psm 3").strip()
         try:v=pytesseract.get_tesseract_version()
         except Exception as e:raise RuntimeError(f"Tesseract a fost găsit la {cmd}, dar nu poate porni: {e}") from e
         langs=pytesseract.get_languages(config=self.tessarg)
