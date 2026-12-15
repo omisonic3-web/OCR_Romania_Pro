@@ -303,11 +303,11 @@ class OCRJob:
         return txt,docx
     def run(self):
         if not self.source.is_file():raise FileNotFoundError(self.source)
-        self.output_dir.mkdir(parents=True,exist_ok=True); self.pages.mkdir(parents=True,exist_ok=True); self.setup()
+        self.output_dir.mkdir(parents=True,exist_ok=True); self.pages.mkdir(parents=True,exist_ok=True)
         pdf=fitz.open(self.source); total=pdf.page_count
         if not total:pdf.close(); raise RuntimeError("PDF fără pagini.")
         self.log(f"{self.source.name}: {total:,} pagini; {self.dpi} DPI; profil {self.profile}; motor {self.engine}; mod {self.source_mode}.")
-        start=time.time(); errors=[]
+        start=time.time(); errors=[]; engine_ready=False
         try:
             for i in range(total):
                 if self.stop.is_set():raise InterruptedError("Anulat. Relansează aceeași lucrare pentru reluare.")
@@ -324,6 +324,9 @@ class OCRJob:
                         elif self.source_mode=="extract":
                             self.log(f"Pagina {n:,}/{total:,}: nu există text selectabil suficient; fără OCR (mod doar extragere).")
                     if not text and self.source_mode!="extract":
+                        if not engine_ready:
+                            self.setup()
+                            engine_ready=True
                         text,words,size=self.ocr(self.render(pdf[i]))
                         origin="ocr"
                         self.log(f"Pagina {n:,}/{total:,}: OCR — {len(words)} regiuni de text.")
