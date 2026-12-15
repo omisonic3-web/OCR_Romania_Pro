@@ -96,8 +96,8 @@ def config():
     except Exception:return {"tesseract_cmd":"","language":"ron","font_path":"C:/Windows/Fonts/arial.ttf"}
 
 class OCRJob:
-    def __init__(self,source,output_dir,dpi=300,profile="fast",progress_cb=None,log_cb=None,engine="tesseract",exports=None):
-        self.source=source; self.output_dir=output_dir; self.dpi=dpi; self.profile=profile; self.engine=engine
+    def __init__(self,source,output_dir,dpi=300,profile="fast",progress_cb=None,log_cb=None,engine="tesseract",exports=None,source_mode="auto"):
+        self.source=source; self.output_dir=output_dir; self.dpi=dpi; self.profile=profile; self.engine=engine; self.source_mode=source_mode
         self.exports=exports or {"pdf":True,"docx":True,"txt":True,"report":True}
         self.progress_cb=progress_cb or (lambda *a:None); self.log_cb=log_cb or (lambda *a:None)
         self.stop=threading.Event(); self.work=output_dir/(source.stem+"_work"); self.pages=self.work/"pages"; self.cfg=config()
@@ -194,10 +194,33 @@ class OCRJob:
                 valid_size=len(size)==2 and int(size[0])>0 and int(size[1])>0
                 if (valid_size and d.get("dpi")==self.dpi and d.get("profile")==self.profile and d.get("language")==self.lang
                     and d.get("engine","tesseract")==self.engine
-                    and d.get("source_signature")==self.source_signature):return d
+                    and d.get("source_signature")==self.source_signature and d.get("source_mode","auto")==self.source_mode):return d
                 p.unlink(missing_ok=True)
             except Exception:p.unlink(missing_ok=True)
         return None
+    def extract_native_text(self,page):
+        """Extract selectable PDF text and map word boxes to rendered-pixel coordinates."""
+        raw_words=page.get_text("words", sort=True)
+        words=[]
+        scale=self.dpi/72.0
+        lines={}
+        for item in raw_words:
+            if len(item)<5:continue
+            x0,y0,x1,y1,raw=item[:5]
+            value=(raw or "").strip()
+            if not value:continue
+            x,y,w,h=(max(0,int(round(x0*scale))),max(0,int(round(y0*scale))),
+                     max(1,int(round((x1-x0)*scale))),max(1,int(round((y1-y0)*scale))))
+            words.append({"text":value,"x":x,"y":y,"w":w,"h":h})
+            key=(item[5] if len(item)>5 else 0,item[6] if len(item)>6 else 0,item[7] if len(item)>7 else 0)
+            lines.setdefault(key,[]).append((x,value))
+        text="\\n".join(" ".join(value for _,value in sorted(line)) for _,line in sorted(lines.items())).strip()
+        meaningful=sum(ch.isalnum() for ch in text)
+        pix=page.get_pixmap(dpi=self.dpi,colorspace=fitz.csRGB,alpha=False)
+        size=(pix.width,pix.height)
+        if meaningful<12:return "",[],size
+        return text,words,size
+
     def ocr(self,img):
         if self.engine=="rapidocr":
             import numpy as np
@@ -233,10 +256,10 @@ class OCRJob:
             lines.setdefault(key,[]).append((x,word)); words.append({"text":word,"x":x,"y":y,"w":w,"h":h})
         text="\n".join(" ".join(w for _,w in sorted(v)) for _,v in sorted(lines.items())).strip()
         return text,words,img.size
-    def save_page(self,n,text,words,size):
+    def save_page(self,n,text,words,size,origin="ocr"):
         p=self.page_json(n); tmp=p.with_suffix(".tmp")
         data={"page":n,"text":text,"words":words,"size":size,"dpi":self.dpi,"profile":self.profile,
-              "language":self.lang,"engine":self.engine,"source_signature":self.source_signature,
+              "language":self.lang,"engine":self.engine,"source_mode":self.source_mode,"origin":origin,"source_signature":self.source_signature,
               "model":("PP-OCRv6-"+self.rapid_model if self.engine=="rapidocr" else "tesseract")}
         tmp.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8"); tmp.replace(p)
     def render(self,page):
@@ -249,6 +272,7 @@ class OCRJob:
                 if self.stop.is_set():raise InterruptedError("Anulat înainte de export; checkpoint-urile au fost păstrate.")
                 d=self.read_page(i+1)
                 if not d:continue
+                if d.get("origin")=="native":continue
                 page=doc[i]; iw,ih=d["size"]
                 if iw<=0 or ih<=0:continue
                 sx,sy=page.rect.width/iw,page.rect.height/ih; fontname="helv"
@@ -282,7 +306,7 @@ class OCRJob:
         self.output_dir.mkdir(parents=True,exist_ok=True); self.pages.mkdir(parents=True,exist_ok=True); self.setup()
         pdf=fitz.open(self.source); total=pdf.page_count
         if not total:pdf.close(); raise RuntimeError("PDF fără pagini.")
-        self.log(f"{self.source.name}: {total:,} pagini; {self.dpi} DPI; profil {self.profile}; motor {self.engine}.")
+        self.log(f"{self.source.name}: {total:,} pagini; {self.dpi} DPI; profil {self.profile}; motor {self.engine}; mod {self.source_mode}.")
         start=time.time(); errors=[]
         try:
             for i in range(total):
@@ -290,8 +314,19 @@ class OCRJob:
                 n=i+1
                 if self.read_page(n):self.progress_cb(n,total,f"pagina {n} existentă"); continue
                 try:
-                    text,words,size=self.ocr(self.render(pdf[i])); self.save_page(n,text,words,size)
-                    self.log(f"Pagina {n:,}/{total:,}: {len(words)} regiuni de text.")
+                    origin="ocr"
+                    if self.source_mode in ("auto","extract"):
+                        text,words,size=self.extract_native_text(pdf[i])
+                        if text:
+                            origin="native"
+                            self.log(f"Pagina {n:,}/{total:,}: text PDF extras direct ({len(words)} elemente).")
+                        elif self.source_mode=="extract":
+                            self.log(f"Pagina {n:,}/{total:,}: nu există text selectabil suficient; fără OCR (mod doar extragere).")
+                    if not text and self.source_mode!="extract":
+                        text,words,size=self.ocr(self.render(pdf[i]))
+                        origin="ocr"
+                        self.log(f"Pagina {n:,}/{total:,}: OCR — {len(words)} regiuni de text.")
+                    self.save_page(n,text,words,size,origin=origin)
                 except Exception as e:
                     errors.append({"page":n,"error":str(e)}); self.save_page(n,"",[],[0,0]); self.log(f"Eroare pagina {n}: {e}")
                 self.progress_cb(n,total,f"pagina {n}")
