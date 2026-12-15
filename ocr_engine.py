@@ -42,6 +42,11 @@ class OCRJob:
         self.stop=threading.Event(); self.work=output_dir/(source.stem+"_work"); self.pages=self.work/"pages"; self.cfg=config()
         self.lang=self.cfg.get("language","ron"); self.tessdir=self.cfg.get("tessdata_dir_"+profile,"").strip()
         self.tessarg=f'--tessdata-dir "{self.tessdir}"' if self.tessdir else ""
+        try:
+            stat=self.source.stat()
+            self.source_signature={"path":str(self.source.resolve()),"size":stat.st_size,"mtime_ns":stat.st_mtime_ns}
+        except OSError:
+            self.source_signature={"path":str(self.source.resolve()),"size":-1,"mtime_ns":-1}
         self.ocr_config=(self.tessarg+" --oem 1 --psm 3").strip()
         self.rapid_engine=None; self.rapid_model="tiny" if profile=="fast" else "small"
     def cancel(self):self.stop.set()
@@ -90,7 +95,8 @@ class OCRJob:
                 # nu trebuie considerate finalizate; pagina va fi reîncercată.
                 valid_size=len(size)==2 and int(size[0])>0 and int(size[1])>0
                 if (valid_size and d.get("dpi")==self.dpi and d.get("profile")==self.profile and d.get("language")==self.lang
-                    and d.get("engine","tesseract")==self.engine):return d
+                    and d.get("engine","tesseract")==self.engine
+                    and d.get("source_signature")==self.source_signature):return d
                 p.unlink(missing_ok=True)
             except Exception:p.unlink(missing_ok=True)
         return None
@@ -132,7 +138,8 @@ class OCRJob:
     def save_page(self,n,text,words,size):
         p=self.page_json(n); tmp=p.with_suffix(".tmp")
         data={"page":n,"text":text,"words":words,"size":size,"dpi":self.dpi,"profile":self.profile,
-              "language":self.lang,"engine":self.engine,"model":("PP-OCRv6-"+self.rapid_model if self.engine=="rapidocr" else "tesseract")}
+              "language":self.lang,"engine":self.engine,"source_signature":self.source_signature,
+              "model":("PP-OCRv6-"+self.rapid_model if self.engine=="rapidocr" else "tesseract")}
         tmp.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8"); tmp.replace(p)
     def render(self,page):
         pix=page.get_pixmap(dpi=self.dpi,colorspace=fitz.csRGB,alpha=False)
@@ -159,12 +166,12 @@ class OCRJob:
         word=None
         if write_docx:
             word=Document(); word.styles["Normal"].font.name="Arial"; word.styles["Normal"].font.size=Pt(10)
-        handle=txt.open("w",encoding="utf-8",newline="\\n") if write_txt else None
+        handle=txt.open("w",encoding="utf-8",newline="\n") if write_txt else None
         try:
             for i in range(total):
                 d=self.read_page(i+1); page_text=d["text"] if d else ""
                 if handle:
-                    handle.write(f"\\n\\n===== PAGINA {i+1} =====\\n{page_text}\\n")
+                    handle.write(f"\n\n===== PAGINA {i+1} =====\n{page_text}\n")
                 if word is not None:
                     if i:word.add_page_break()
                     word.add_paragraph(page_text)
