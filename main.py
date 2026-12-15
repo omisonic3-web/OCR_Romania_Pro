@@ -3,15 +3,14 @@ import sys, traceback
 from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (QApplication,QComboBox,QFileDialog,QFrame,QHBoxLayout,QLabel,
- QLineEdit,QMainWindow,QMessageBox,QPushButton,QProgressBar,QSpinBox,QTextEdit,QVBoxLayout,QWidget)
+from PySide6.QtWidgets import (QApplication,QComboBox,QFileDialog,QFrame,QHBoxLayout,QLabel,QLineEdit,QMainWindow,QMessageBox,QPushButton,QProgressBar,QSpinBox,QTextEdit,QVBoxLayout,QWidget)
 from ocr_engine import OCRJob
 
 class Worker(QThread):
     progress=Signal(int,int,str); log=Signal(str); done=Signal(str); failed=Signal(str)
-    def __init__(self,src,out,dpi,profile):
+    def __init__(self,src,out,dpi,profile,engine):
         super().__init__()
-        self.job=OCRJob(Path(src),Path(out),dpi,profile,self.progress.emit,self.log.emit)
+        self.job=OCRJob(Path(src),Path(out),dpi,profile,self.progress.emit,self.log.emit,engine)
     def run(self):
         try: self.done.emit(str(self.job.run()))
         except Exception: self.failed.emit(traceback.format_exc())
@@ -21,6 +20,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__(); self.setWindowTitle("OCR România Pro"); self.resize(1020,700); self.worker=None
         self.src=QLineEdit(); self.out=QLineEdit(); self.dpi=QSpinBox(); self.dpi.setRange(150,500); self.dpi.setSingleStep(50); self.dpi.setValue(300)
+        self.engine=QComboBox(); self.engine.addItem("Tesseract 5", "tesseract"); self.engine.addItem("RapidOCR (ONNX)", "rapidocr")
         self.profile=QComboBox(); self.profile.addItem("Rapid", "fast"); self.profile.addItem("Precizie", "best")
         self.bar=QProgressBar(); self.status=QLabel("Pregătit"); self.log=QTextEdit(); self.log.setReadOnly(True)
         self.start=QPushButton("Pornește OCR"); self.cancel=QPushButton("Anulează"); self.cancel.setEnabled(False)
@@ -42,10 +42,13 @@ class MainWindow(QMainWindow):
         card=QFrame(); card.setObjectName("card"); f=QVBoxLayout(card); f.setContentsMargins(20,18,20,18)
         f.addWidget(QLabel("DOCUMENT PDF")); r=QHBoxLayout(); r.addWidget(self.src); q=QPushButton("Alege PDF"); q.clicked.connect(self.pick_src); r.addWidget(q); f.addLayout(r)
         f.addWidget(QLabel("DOSAR REZULTATE")); r=QHBoxLayout(); r.addWidget(self.out); q=QPushButton("Alege dosar"); q.clicked.connect(self.pick_out); r.addWidget(q); f.addLayout(r)
-        r=QHBoxLayout(); r.addWidget(QLabel("Rezoluție")); r.addWidget(self.dpi); r.addWidget(QLabel("DPI")); r.addSpacing(20); r.addWidget(QLabel("Profil")); r.addWidget(self.profile); r.addStretch(); f.addLayout(r); l.addWidget(card)
+        r=QHBoxLayout(); r.addWidget(QLabel("Motor OCR")); r.addWidget(self.engine); r.addSpacing(12); r.addWidget(QLabel("Rezoluție")); r.addWidget(self.dpi); r.addWidget(QLabel("DPI")); r.addSpacing(12); r.addWidget(QLabel("Profil")); r.addWidget(self.profile); r.addStretch(); f.addLayout(r); l.addWidget(card)
+        self.engine.currentIndexChanged.connect(self.engine_changed)
         l.addWidget(QLabel("PROGRES")); l.addWidget(self.bar); l.addWidget(self.status)
         r=QHBoxLayout(); r.addStretch(); self.start.clicked.connect(self.start_job); self.cancel.clicked.connect(self.cancel_job); r.addWidget(self.cancel); r.addWidget(self.start); l.addLayout(r)
         l.addWidget(QLabel("JURNAL")); l.addWidget(self.log,1); foot=QLabel("Documentele rămân pe acest calculator."); foot.setObjectName("foot"); l.addWidget(foot); self.setCentralWidget(c)
+    def engine_changed(self):
+        self.profile.setToolTip("Rapid = PP-OCRv6 Tiny; Precizie = PP-OCRv6 Small." if self.engine.currentData()=="rapidocr" else "Profilul selectează tessdata_fast sau tessdata_best.")
     def pick_src(self):
         p,_=QFileDialog.getOpenFileName(self,"Alege PDF","","PDF (*.pdf)")
         if p:
@@ -58,7 +61,7 @@ class MainWindow(QMainWindow):
         if not Path(self.src.text()).is_file(): QMessageBox.warning(self,"OCR","Alege un PDF valid."); return
         if not self.out.text(): QMessageBox.warning(self,"OCR","Alege dosarul de rezultate."); return
         self.log.clear(); self.bar.setValue(0)
-        self.worker=Worker(self.src.text(),self.out.text(),self.dpi.value(),self.profile.currentData())
+        self.worker=Worker(self.src.text(),self.out.text(),self.dpi.value(),self.profile.currentData(),self.engine.currentData())
         self.worker.progress.connect(self.on_progress); self.worker.log.connect(self.log.append)
         self.worker.done.connect(self.on_done); self.worker.failed.connect(self.on_fail); self.worker.start()
         self.start.setEnabled(False); self.cancel.setEnabled(True); self.status.setText("Se inițializează...")
